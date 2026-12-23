@@ -56,7 +56,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
 let E = engine, recipes = RECIPES, engineURL = new URL('./engine.mjs', document.baseURI).href;
 let state, bouquet, cols = 156, rows = 156, cell = 5;
-let intro = 0, phase = 0, dragging = false, dirty = true, last = null, raf = 0;
+let intro = 0, phase = 0, dragging = false, dirty = true, last = null, due = 0, raf = 0;
 
 // ---------- which bouquet ----------
 const stateURL = () => `state/current.json?t=${Date.now()}`;
@@ -110,17 +110,18 @@ function measure(ms, gap) {
   if (work.length < 20) return;
   const mean = a => a.reduce((x, y) => x + y, 0) / (a.length || 1), w = mean(work), g = mean(gaps); work = []; gaps = [];
   if (!$('fps').hidden) $('fps').textContent = `${(1000 / g).toFixed(0)} fps · ${w.toFixed(0)} ms · ${cols}×${cell}`;
-  if ((w > 33 || g > 42) && level < 2) { level++; cell = 4; if (level === 2) cols = 132; layout(); } // too slow: a slightly simpler picture
+  if ((w > 33 || (g > 42 && w > 22)) && level < 2) { level++; cell = 4; if (level === 2) cols = 132; layout(); } // too slow: a slightly simpler picture
 }
 function tick(now) {
   raf = requestAnimationFrame(tick);
-  if (last !== null && now - last < FRAME - 4) return;
+  if (now < due - 10) return; // 30 fps on any screen, also when Low Power Mode slows the screen to 30 a second
+  due = Math.max(due + FRAME, now + FRAME / 2);
   const gap = last === null ? 0 : now - last; last = now;
   advance(Math.min(gap, 1000) / 1000);
   if (!dirty) return;
   const a = performance.now(); draw(); measure(performance.now() - a, gap);
 }
-function play() { cancelAnimationFrame(raf); last = null; work = []; gaps = []; if (bouquet && !document.hidden) raf = requestAnimationFrame(tick); }
+function play() { cancelAnimationFrame(raf); last = null; due = 0; work = []; gaps = []; if (bouquet && !document.hidden) raf = requestAnimationFrame(tick); }
 
 // ---------- touch ----------
 let from = null, tap = null;

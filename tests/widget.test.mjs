@@ -9,12 +9,12 @@ const A = 'aaaaaaaaaa', B = 'bbbbbbbbbb';
 
 function phone() { return { files: new Map(), clock: 0, stamp: A, offline: false, missing: () => false, buttons: 'row' }; }
 async function run(p, { family = 'small', action = null, inApp = false } = {}) {
-  const log = { widget: null, urls: [], shown: false, images: 0, completed: false };
+  const log = { widget: null, urls: [], shown: false, images: 0, warnings: 0, completed: false };
   const fm = {
     joinPath: (a, b) => a + '/' + b, documentsDirectory: () => '/docs', fileExists: f => f === '/docs/bouquet' ? !!p.dir : p.files.has(f),
     createDirectory: () => { p.dir = true; }, listContents: d => [...p.files.keys()].filter(f => f.startsWith(d + '/')).map(f => f.slice(d.length + 1)),
-    readString: f => { if (!p.files.has(f)) throw new Error('missing'); return p.files.get(f).data; }, writeString: (f, data) => p.files.set(f, { data, time: ++p.clock }), write: (f, data) => p.files.set(f, { data, time: ++p.clock }),
-    readImage: f => { log.images++; const d = p.files.get(f)?.data; return d?.png ? { name: d.png, size: { width: 540 } } : null; }, remove: f => p.files.delete(f), modificationDate: f => new Date(p.files.get(f).time),
+    readString: f => { if (!p.files.has(f)) { log.warnings++; throw new Error('missing'); } return p.files.get(f).data; }, writeString: (f, data) => p.files.set(f, { data, time: ++p.clock }), write: (f, data) => p.files.set(f, { data, time: ++p.clock }),
+    readImage: f => { log.images++; if (!p.files.has(f)) log.warnings++; const d = p.files.get(f)?.data; return d?.png ? { name: d.png, size: { width: 540 } } : null; }, remove: f => p.files.delete(f), modificationDate: f => new Date(p.files.get(f).time),
   };
   class Request {
     constructor(url) { this.url = url; log.urls.push(url); }
@@ -31,7 +31,7 @@ async function run(p, { family = 'small', action = null, inApp = false } = {}) {
   const world = { FileManager: { local: () => fm }, Request, ListWidget, Color: class { constructor(h) { this.hex = h; } }, Font: { systemFont: () => ({}) }, Timer: { schedule: (ms, _, f) => setTimeout(f, ms).unref() },
     Script: { setWidget: w => { log.widget = w; }, complete: () => { log.completed = true; } }, config: { runsInApp: inApp, widgetFamily: inApp ? null : family }, args: { widgetAction: action } };
   await new AsyncFunction(...Object.keys(world), code)(...Object.values(world));
-  const w = log.widget; assert.ok(w && log.completed); assert.equal(w.url, SITE + '/'); assert.equal(w.backgroundColor.hex, '#050505');
+  const w = log.widget; assert.ok(w && log.completed); assert.equal(log.warnings, 0, 'Scriptable logs a warning when a missing file is read'); assert.equal(w.url, SITE + '/'); assert.equal(w.backgroundColor.hex, '#050505');
   assert.ok(Math.abs(w.refreshAfterDate - Date.now() - 9e5) < 5000);
   log.still = w.backgroundImage?.name ?? null; log.text = w.items.find(i => i.text)?.text ?? null;
   log.button = w.items.flatMap(i => i.items ?? [i]).find(i => i.button) ?? null;

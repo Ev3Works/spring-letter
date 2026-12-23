@@ -16,6 +16,7 @@ function goodState(s) {
 function readMemory() {
   const empty = { stamp: null, state: null, index: { small: null, large: null } };
   try {
+    if (!fm.fileExists(MEMORY)) return empty; // asking first keeps Scriptable's log clean
     const m = JSON.parse(fm.readString(MEMORY));
     if (!goodState(m.state)) return empty;
     const index = {};
