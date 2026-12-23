@@ -7,7 +7,7 @@ const SITE = 'https://example.test/x', code = readFileSync(new URL('../widget.js
 const AsyncFunction = (async () => {}).constructor;
 const A = 'aaaaaaaaaa', B = 'bbbbbbbbbb';
 
-function phone() { return { files: new Map(), clock: 0, stamp: A, offline: false, missing: () => false, buttons: 'row' }; }
+function phone() { return { files: new Map(), clock: 0, stamp: A, offline: false, missing: () => false, buttons: true, ios: '27.3' }; }
 async function run(p, { family = 'small', action = null, inApp = false } = {}) {
   const log = { widget: null, urls: [], shown: false, images: 0, warnings: 0, completed: false };
   const fm = {
@@ -22,19 +22,19 @@ async function run(p, { family = 'small', action = null, inApp = false } = {}) {
     async loadJSON() { await this.go(); this.response = { statusCode: p.stateStatus ?? 200 }; if (p.portal) throw new Error('not JSON'); return { flower: 'lily', stamp: p.stamp, frames: 24 }; }
     async load() { await this.go(); const name = this.url.split('/stills/')[1], bad = p.missing(name); this.response = { statusCode: bad ? 404 : 200, mimeType: bad ? 'text/html' : 'image/png' }; return bad ? { html: true } : { png: name }; }
   }
-  class Stack { constructor() { this.items = []; if (p.buttons === 'row') this.addButton = (t, o) => { this.items.push({ button: t, ...o }); }; } addSpacer() { this.items.push('spacer'); } layoutHorizontally() {} setPadding() {} }
+  class Stack { constructor() { this.items = []; if (p.buttons) this.addButton = (t, o) => { this.items.push({ button: t, ...o }); }; } addSpacer() { this.items.push('spacer'); } layoutHorizontally() {} layoutVertically() {} setPadding() {} addStack() { const s = new Stack(); this.items.push(s); return s; } }
   class ListWidget {
-    constructor() { this.items = []; if (p.buttons) this.addButton = (t, o) => { this.items.push({ button: t, ...o }); }; }
+    constructor() { this.items = []; }
     addSpacer() { this.items.push('spacer'); } setPadding(...a) { this.padding = a; } addStack() { const s = new Stack(); this.items.push(s); return s; }
     addText(text) { const t = { text, centerAlignText() {} }; this.items.push(t); return t; } async presentSmall() { log.shown = true; }
   }
-  const world = { FileManager: { local: () => fm }, Request, ListWidget, Color: class { constructor(h) { this.hex = h; } }, Font: { systemFont: () => ({}) }, Timer: { schedule: (ms, _, f) => setTimeout(f, ms).unref() },
+  const world = { Device: { systemVersion: () => p.ios }, FileManager: { local: () => fm }, Request, ListWidget, Color: class { constructor(h) { this.hex = h; } }, Font: { systemFont: () => ({}) }, Timer: { schedule: (ms, _, f) => setTimeout(f, ms).unref() },
     Script: { setWidget: w => { log.widget = w; }, complete: () => { log.completed = true; } }, config: { runsInApp: inApp, widgetFamily: inApp ? null : family }, args: { widgetAction: action } };
   await new AsyncFunction(...Object.keys(world), code)(...Object.values(world));
   const w = log.widget; assert.ok(w && log.completed); assert.equal(log.warnings, 0, 'Scriptable logs a warning when a missing file is read'); assert.equal(w.url, SITE + '/'); assert.equal(w.backgroundColor.hex, '#050505');
   assert.ok(Math.abs(w.refreshAfterDate - Date.now() - 9e5) < 5000);
-  log.still = w.backgroundImage?.name ?? null; log.text = w.items.find(i => i.text)?.text ?? null;
-  log.button = w.items.flatMap(i => i.items ?? [i]).find(i => i.button) ?? null;
+  const box = w.items.find(i => i.backgroundImage); log.still = box?.backgroundImage.name ?? null; log.style = w.backgroundStyle ?? null; log.padding = w.padding; log.text = w.items.find(i => i.text)?.text ?? null;
+  log.button = box?.items.flatMap(i => i.items ?? []).find(i => i.button) ?? null;
   return log;
 }
 const turn = { id: 'turn' }, memory = '/docs/bouquet/memory.json';
@@ -81,9 +81,12 @@ test('broken memory file and damaged still', async () => {
   for (const data of ['{oops', 'null', '{"stamp":1,"index":7}']) { const p = phone(); await run(p); p.files.get(memory).data = data; assert.equal((await run(p)).still, `${A}/small-00.png`); }
   const p = phone(); await run(p); p.files.get(`/docs/bouquet/${A}-small-01.png`).data = {}; assert.equal((await run(p)).still, `${A}/small-01.png`);
 });
-test('buttons: on the widget only, or none on older Scriptable', async () => {
-  const p = phone(); p.buttons = 'widget'; assert.equal((await run(p)).button.id, 'turn');
-  p.buttons = null; const r = await run(p); assert.equal(r.button, null); assert.ok(r.still);
+test('see-through from iOS 27.2, black before that and for messages', async () => {
+  for (const [ios, style] of [['27.2', 'transparent'], ['27.10.1', 'transparent'], ['28.0', 'transparent'], ['27.1', null], ['27', null], ['17.5', null]]) { const p = phone(); p.ios = ios; const r = await run(p); assert.equal(r.style, style, ios); assert.equal(r.still, `${A}/small-00.png`); assert.deepEqual(r.padding, [0, 0, 0, 0]); }
+  const p = phone(); p.offline = true; assert.equal((await run(p)).style, null);
+});
+test('no button on older Scriptable', async () => {
+  const p = phone(); p.buttons = false; const r = await run(p); assert.equal(r.button, null); assert.ok(r.still);
 });
 test('other sizes and running inside the app', async () => {
   const p = phone(); assert.equal((await run(p, { family: 'medium' })).text, 'Use the small or large size');

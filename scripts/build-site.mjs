@@ -12,11 +12,17 @@ export function still(bouquet, size, i) {
   const phase = i / FRAMES * TAU, { cols, rows } = SIZES[size];
   return render(bouquet, butterfly(phase, SPACING), { cols, rows, phase, t: 1 });
 }
+// Empty cells become see-through, so a widget can show the wallpaper around the flowers.
+export function clearBackground({ width, height, data }, { cols, hit }, cell) {
+  const out = data.slice();
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (!hit[Math.floor(y / cell) * cols + Math.floor(x / cell)]) out.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 4);
+  return { width, height, data: out };
+}
 export function png({ width, height, data }) {
   const chunk = (type, body) => { const b = Buffer.alloc(body.length + 12); b.writeUInt32BE(body.length); b.write(type, 4, 'latin1'); body.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, body.length + 8)), body.length + 8); return b; };
-  const head = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0]); head.writeUInt32BE(width); head.writeUInt32BE(height, 4);
-  const raw = Buffer.alloc((width * 3 + 1) * height);
-  for (let y = 0, w = 0, r = 0; y < height; y++) { w++; for (let x = 0; x < width; x++, r += 4) { raw[w++] = data[r]; raw[w++] = data[r + 1]; raw[w++] = data[r + 2]; } }
+  const head = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0]); head.writeUInt32BE(width); head.writeUInt32BE(height, 4);
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) raw.set(data.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 export function siteAddress(env = process.env) {
@@ -33,13 +39,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const read = f => readFileSync(ROOT + f, 'utf8').replaceAll('\r\n', '\n'), hash = s => createHash('sha256').update(s).digest('hex').slice(0, 10);
   const { flower, note = '' } = JSON.parse(read('state/current.json'));
   if (!Object.hasOwn(RECIPES, flower)) { console.error(`state/current.json asks for "${flower}", which is not in recipes.mjs. Use one of: ${Object.keys(RECIPES).join(', ')}`); process.exit(1); }
-  const code = read('engine.mjs') + read('recipes.mjs'), stamp = hash(flower + code), version = hash(code + read('worker.mjs')), site = siteAddress();
+  const code = read('engine.mjs') + read('recipes.mjs'), stamp = hash('see-through' + flower + code), version = hash(code + read('worker.mjs')), site = siteAddress();
   const out = ROOT + 'dist/', stills = `${out}stills/${stamp}/`;
   rmSync(out, { recursive: true, force: true }); mkdirSync(stills, { recursive: true }); mkdirSync(out + 'state');
   const bouquet = build(RECIPES[flower], SPACING); let largest = 0;
   for (const size of Object.keys(SIZES)) for (let i = 0; i < FRAMES; i++) {
-    const file = png(paint(still(bouquet, size, i), SIZES[size].cell)); largest = Math.max(largest, file.length);
+    const { cell } = SIZES[size], frame = still(bouquet, size, i), pixels = paint(frame, cell), file = png(clearBackground(pixels, frame, cell)); largest = Math.max(largest, file.length);
     writeFileSync(`${stills}${size}-${String(i).padStart(2, '0')}.png`, file);
+    if (size === 'large' && i === 0) writeFileSync(stills + 'share.png', png(pixels)); // black background, for message previews
   }
   writeFileSync(out + 'state/current.json', JSON.stringify({ flower, label: RECIPES[flower].label, note, stamp, frames: FRAMES }) + '\n');
   const fill = s => s.replaceAll('__SITE__', site).replaceAll('__STAMP__', stamp);

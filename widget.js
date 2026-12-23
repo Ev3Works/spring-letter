@@ -84,22 +84,28 @@ function message(text) {
   return w;
 }
 
+// iOS 27.2 and later can show the wallpaper around the flowers. Older versions keep the black background.
+function canBeClear() {
+  try {
+    const [major, minor = 0] = Device.systemVersion().split(".").map(Number);
+    return major > 27 || (major === 27 && minor >= 2);
+  } catch (e) { return false; }
+}
+
 function picture(image) {
   const w = base();
   w.setPadding(0, 0, 0, 0);
-  w.backgroundImage = image;
-  w.addSpacer();
-  try {
-    const row = w.addStack();
-    if (typeof row.addButton === "function") {
-      row.layoutHorizontally();
-      row.setPadding(0, 10, 10, 10);
-      row.addSpacer();
-      row.addButton("↻", { id: "turn" });
-    } else if (typeof w.addButton === "function") {
-      w.addButton("↻", { id: "turn" });
-    }
-  } catch (e) {}
+  if (canBeClear()) { try { w.backgroundStyle = "transparent"; } catch (e) {} }
+  // the picture sits in a stack that fills the widget, because a transparent widget has no background image
+  const box = w.addStack();
+  box.layoutVertically();
+  box.backgroundImage = image;
+  box.addSpacer();
+  const row = box.addStack();
+  row.layoutHorizontally();
+  row.setPadding(0, 10, 10, 10);
+  row.addSpacer();
+  try { if (typeof row.addButton === "function") row.addButton("↻", { id: "turn" }); } catch (e) {}
   return w;
 }
 
