@@ -1,0 +1,5 @@
+dist/
+reference/
+expected/
+PROMPT.md
+.claude/

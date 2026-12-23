@@ -1,0 +1,73 @@
+name: Change bouquet
+
+on:
+  workflow_dispatch:
+    inputs:
+      flower:
+        description: Flower
+        type: choice
+        default: lily
+        options:
+          - lily
+          - rose
+          - tulip
+          - peony
+          - sunflower
+          - daisy
+      note:
+        description: Blank keeps the current note. Type none to remove it.
+        type: string
+        required: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: bouquet
+  queue: max # quick changes wait their turn; none is cancelled
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Save the new bouquet
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          FLOWER: ${{ inputs.flower }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          node scripts/set-state.mjs
+          if git diff --quiet -- state/current.json; then echo "Nothing changed"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/current.json
+          git commit -m "Change bouquet"
+          for try in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 3
+          done
+          exit 1
+      - run: node --test
+      - run: node scripts/build-site.mjs
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
