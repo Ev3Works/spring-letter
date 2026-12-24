@@ -1,4 +1,4 @@
-// Makes dist/: the page, the setup page, the widget script and 48 stills of the current bouquet.
+// Makes dist/: the page, the two setup pages, the widget script and 48 stills of the current bouquet.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,10 +25,13 @@ export function png({ width, height, data }) {
   for (let y = 0; y < height; y++) raw.set(data.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
+export function repoName(env = process.env) {
+  if (env.GITHUB_REPOSITORY) return env.GITHUB_REPOSITORY;
+  try { return execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).match(/github\.com[/:](.+?)(?:\.git)?\s*$/)?.[1]; } catch {}
+}
 export function siteAddress(env = process.env) {
-  let repo = env.GITHUB_REPOSITORY;
   if (env.SITE) return env.SITE.replace(/\/+$/, '');
-  if (!repo) try { repo = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).match(/github\.com[/:](.+?)(?:\.git)?\s*$/)?.[1]; } catch {}
+  const repo = repoName(env);
   if (!repo) return 'http://localhost:8080';
   const [owner, name] = repo.split('/'), host = `${owner.toLowerCase()}.github.io`;
   return name.toLowerCase() === host ? `https://${host}` : `https://${host}/${name}`;
@@ -39,7 +42,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const read = f => readFileSync(ROOT + f, 'utf8').replaceAll('\r\n', '\n'), hash = s => createHash('sha256').update(s).digest('hex').slice(0, 10);
   const { flower, note = '' } = JSON.parse(read('state/current.json'));
   if (!Object.hasOwn(RECIPES, flower)) { console.error(`state/current.json asks for "${flower}", which is not in recipes.mjs. Use one of: ${Object.keys(RECIPES).join(', ')}`); process.exit(1); }
-  const code = read('engine.mjs') + read('recipes.mjs'), stamp = hash('see-through' + flower + code), version = hash(code + read('worker.mjs')), site = siteAddress();
+  const code = read('engine.mjs') + read('recipes.mjs'), stamp = hash('see-through' + flower + code), version = hash(code + read('worker.mjs')), site = siteAddress(), repo = repoName() ?? 'owner/name';
   const out = ROOT + 'dist/', stills = `${out}stills/${stamp}/`;
   rmSync(out, { recursive: true, force: true }); mkdirSync(stills, { recursive: true }); mkdirSync(out + 'state');
   const bouquet = build(RECIPES[flower], SPACING); let largest = 0;
@@ -49,11 +52,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (size === 'large' && i === 0) writeFileSync(stills + 'share.png', png(pixels)); // black background, for message previews
   }
   writeFileSync(out + 'state/current.json', JSON.stringify({ flower, label: RECIPES[flower].label, note, stamp, frames: FRAMES }) + '\n');
-  const fill = s => s.replaceAll('__SITE__', site).replaceAll('__STAMP__', stamp);
-  const widget = fill(read('widget.js')), escaped = widget.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  const fill = s => s.replaceAll('__SITE__', site).replaceAll('__STAMP__', stamp).replaceAll('__REPO__', repo), escape = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  const widget = fill(read('widget.js')), setup = read('setup.html');
+  const switcher = fill(read('switch.js')).replace('__FLOWERS__', () => JSON.stringify(Object.fromEntries(Object.entries(RECIPES).map(([key, r]) => [key, r.label]))));
+  const [owner, name] = repo.split('/'), part = tag => setup.match(new RegExp(`<${tag}>[^]*</${tag}>`))[0]; // the switcher page looks and copies like the setup page
   writeFileSync(out + 'widget.js', widget);
   writeFileSync(out + 'index.html', fill(read('index.html')).replace(/(['"])\.\/(engine|recipes|worker)\.mjs\1/g, `$1./$2.mjs?v=${version}$1`));
-  writeFileSync(out + 'setup.html', fill(read('setup.html')).replace('__WIDGET__', () => escaped));
+  writeFileSync(out + 'setup.html', fill(setup).replace('__WIDGET__', () => escape(widget)));
+  writeFileSync(out + 'switch.html', fill(read('switch.html')).replaceAll('__OWNER__', owner).replaceAll('__NAME__', name).replace('__STYLE__', () => part('style')).replace('__COPY__', () => part('script')).replace('__SWITCH__', () => escape(switcher)));
   for (const f of ['engine.mjs', 'recipes.mjs', 'worker.mjs']) copyFileSync(ROOT + f, out + f);
   console.log(`dist/ ready: ${flower}, stamp ${stamp}, ${site}, largest still ${Math.round(largest / 1024)} KB`);
 }

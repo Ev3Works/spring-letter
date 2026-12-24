@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Set up the flower switcher</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#050505">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+__STYLE__
+</head>
+<body>
+<main>
+  <h1>Set up the flower switcher</h1>
+  <p class="lead">Do this once, on the iPhone that changes the flowers. You need Scriptable.</p>
+  <ol>
+    <li><h2><b>1</b>Copy the script</h2><p>Tap the button.</p>
+      <button class="button" id="copy" type="button">Copy script</button>
+      <p id="done" class="small" role="status" style="margin-top:12px" hidden>Copied. Go on to step 2.</p>
+      <div id="manual" hidden><p class="small" style="margin-top:12px">Copying is blocked here. Tap inside the box, choose Select All, then Copy.</p><textarea id="script" readonly aria-label="Script to copy" spellcheck="false">__SWITCH__</textarea></div></li>
+    <li><h2><b>2</b>Paste it into Scriptable</h2><p>Open Scriptable and tap <strong>+</strong>. Hold your finger on the empty page and tap <strong>Paste</strong>.</p>
+      <p>Tap the title at the top and name it <strong>Change flowers</strong>. Then come back here.</p></li>
+    <li><h2><b>3</b>Make your key</h2><p>The key lets your iPhone change the flowers. The form opens mostly filled in. Sign in if GitHub asks.</p>
+      <p>Under <strong>Repository access</strong>, tap <strong>Only select repositories</strong> and pick <strong>__NAME__</strong>. Then tap <strong>Generate token</strong> at the bottom and copy the key.</p>
+      <a class="button" href="https://github.com/settings/personal-access-tokens/new?name=Flower+switcher&amp;description=Changes+the+bouquet+from+my+phone&amp;target_name=__OWNER__&amp;expires_in=366&amp;actions=write">Make the key</a>
+      <p class="small" style="margin-top:12px">Don't send the key to anyone. It works for a year, then the switcher asks for a new one.</p></li>
+    <li><h2><b>4</b>Change the flowers</h2><p>In Scriptable, tap <strong>Change flowers</strong>. The first time, paste your key.</p><p>Pick a flower, type a note and tap <strong>Send</strong>. The page changes in a few minutes.</p></li>
+  </ol>
+</main>
+__COPY__
+</body>
+</html>
