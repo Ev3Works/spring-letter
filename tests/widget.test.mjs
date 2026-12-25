@@ -9,7 +9,7 @@ const A = 'aaaaaaaaaa', B = 'bbbbbbbbbb';
 
 function phone() { return { files: new Map(), clock: 0, stamp: A, offline: false, missing: () => false, buttons: true, ios: '27.3' }; }
 async function run(p, { family = 'small', action = null, inApp = false } = {}) {
-  const log = { widget: null, urls: [], shown: false, images: 0, warnings: 0, completed: false };
+  const log = { lines: [], widget: null, urls: [], shown: false, images: 0, warnings: 0, completed: false };
   const fm = {
     joinPath: (a, b) => a + '/' + b, documentsDirectory: () => '/docs', fileExists: f => f === '/docs/bouquet' ? !!p.dir : p.files.has(f),
     createDirectory: () => { p.dir = true; }, listContents: d => [...p.files.keys()].filter(f => f.startsWith(d + '/')).map(f => f.slice(d.length + 1)),
@@ -18,7 +18,7 @@ async function run(p, { family = 'small', action = null, inApp = false } = {}) {
   };
   class Request {
     constructor(url) { this.url = url; log.urls.push(url); }
-    async go() { await null; if (p.offline) throw new Error('offline'); }
+    async go() { await null; if (p.stuck && this.url.includes(p.stuck === 'state' ? '/state/' : '/stills/')) await new Promise(() => {}); if (p.offline) throw new Error('offline'); }
     async loadJSON() { await this.go(); this.response = { statusCode: p.stateStatus ?? 200 }; if (p.portal) throw new Error('not JSON'); return { flower: 'lily', stamp: p.stamp, frames: 24 }; }
     async load() { await this.go(); const name = this.url.split('/stills/')[1], bad = p.missing(name); this.response = { statusCode: bad ? 404 : 200, mimeType: bad ? 'text/html' : 'image/png' }; return bad ? { html: true } : { png: name }; }
   }
@@ -29,7 +29,7 @@ async function run(p, { family = 'small', action = null, inApp = false } = {}) {
     addText(text) { const t = { text, centerAlignText() {} }; this.items.push(t); return t; } async presentSmall() { log.shown = true; }
   }
   const world = { Device: { systemVersion: () => p.ios }, FileManager: { local: () => fm }, Request, ListWidget, Color: class { constructor(h) { this.hex = h; } }, Font: { systemFont: () => ({}) }, Timer: { schedule: (ms, _, f) => setTimeout(f, ms).unref() },
-    Script: { setWidget: w => { log.widget = w; }, complete: () => { log.completed = true; } }, config: { runsInApp: inApp, widgetFamily: inApp ? null : family }, args: { widgetAction: action } };
+    Script: { setWidget: w => { log.widget = w; }, complete: () => { log.completed = true; } }, config: { runsInApp: inApp, widgetFamily: inApp ? null : family }, args: { widgetAction: action }, console: { log: t => log.lines.push(t) } };
   await new AsyncFunction(...Object.keys(world), code)(...Object.values(world));
   const w = log.widget; assert.ok(w && log.completed); assert.equal(log.warnings, 0, 'Scriptable logs a warning when a missing file is read'); assert.equal(w.url, SITE + '/'); assert.equal(w.backgroundColor.hex, '#050505');
   assert.ok(Math.abs(w.refreshAfterDate - Date.now() - 9e5) < 5000);
@@ -55,8 +55,8 @@ test('small and large keep their own place', async () => {
   assert.equal((await run(p)).still, `${A}/small-02.png`);
 });
 test('new stamp starts at 0 for both sizes and clears old stills', async () => {
-  const p = phone(); await run(p); await run(p); await run(p, { family: 'large' }); p.stamp = B;
-  assert.equal((await run(p, { action: turn })).still, `${B}/small-00.png`);
+  const p = phone(); await run(p, { inApp: true }); await run(p); await run(p, { family: 'large' }); p.stamp = B;
+  assert.equal((await run(p, { action: turn })).still, `${B}/small-00.png`); assert.ok(cached(p).includes(`${A}-large-00.png`), 'large keeps its old pictures until it has a new one');
   assert.equal((await run(p, { family: 'large' })).still, `${B}/large-00.png`);
   assert.ok(cached(p).every(f => f.startsWith(B)));
 });
@@ -67,10 +67,11 @@ test('offline: next cached still, then the newest one, never an error', async ()
   assert.equal((await run(p, { family: 'large' })).text, 'Open Scriptable once with internet');
   const fresh = phone(); fresh.offline = true; assert.equal((await run(fresh)).text, 'Open Scriptable once with internet');
 });
-test('404 on a still: old picture stays, nothing is saved, next run recovers', async () => {
-  const p = phone(); await run(p); const before = p.files.get(memory).data;
+test('new pictures fail: the old bouquet keeps turning, next run recovers', async () => {
+  const p = phone(); await run(p, { inApp: true });
   p.stamp = B; p.missing = n => n.startsWith(B);
-  assert.ok((await run(p)).still.startsWith(A)); assert.equal(p.files.get(memory).data, before); assert.ok(!cached(p).some(f => f.startsWith(B)));
+  for (const n of ['03', '06', '09']) assert.equal((await run(p, { action: turn })).still, `${A}/small-${n}.png`);
+  assert.equal((await run(p, { family: 'large' })).still, `${A}/large-00.png`); assert.ok(!cached(p).some(f => f.startsWith(B)));
   p.missing = () => false; assert.equal((await run(p)).still, `${B}/small-00.png`);
 });
 test('state answers 500 or a Wi-Fi sign-in page: remembered bouquet', async () => {
@@ -91,4 +92,18 @@ test('no button on older Scriptable', async () => {
 test('other sizes and running inside the app', async () => {
   const p = phone(); assert.equal((await run(p, { family: 'medium' })).text, 'Use the small or large size');
   const r = await run(p, { inApp: true }); assert.ok(r.shown); assert.equal(r.still, `${A}/small-00.png`); assert.equal(cached(p).length, 48);
+});
+test('a request that never ends: the widget still finishes in time and turns', async () => {
+  await Promise.all(['state', 'stills'].map(async stuck => {
+    const p = phone(); await run(p, { inApp: true }); p.stamp = B; p.stuck = stuck; const t = Date.now();
+    assert.equal((await run(p, { action: turn })).still, `${A}/small-03.png`, stuck); assert.ok(Date.now() - t < 9500, stuck);
+  }));
+});
+test('memory from the first version is understood', async () => {
+  const p = phone(); await run(p, { inApp: true }); p.files.get(memory).data = JSON.stringify({ stamp: A, state: { stamp: A, frames: 24 }, index: { small: 7, large: null } });
+  assert.equal((await run(p)).still, `${A}/small-08.png`); assert.equal((await run(p, { family: 'large' })).still, `${A}/large-00.png`);
+});
+test('the diary stays short and is printed in the app', async () => {
+  const p = phone(); for (let i = 0; i < 15; i++) await run(p, { action: turn });
+  const r = await run(p, { inApp: true }); assert.equal(r.lines.length, 40); assert.match(r.lines.at(-1), /^small [\d.]+s done$/); assert.match(r.lines.at(-2), /shows a{10} 18$/);
 });
